@@ -57,21 +57,51 @@
     }
 
     /* Table styling */
-    #productTable {
-      border-collapse: collapse;
-      width: 100%;
+    #productTable,
+    #previewInstallments table {
+      border-collapse: collapse !important;
+      width: 100% !important;
+      --bs-table-border-color: #000;
+      border: 1px solid #000 !important;
     }
 
     #productTable th,
-    #productTable td {
-      border: 1px solid #000;
+    #productTable td,
+    #previewInstallments table th,
+    #previewInstallments table td {
+      border: 1px solid #000 !important;
       padding: 8px;
       vertical-align: middle;
+      color: #000;
+    }
+
+    #productTable thead th,
+    #previewInstallments table thead th {
+      background-color: #f2f2f2 !important;
+      color: #000 !important;
+      font-weight: 700;
     }
 
     #productTable tbody tr.section-heading td {
-      background: #f1f1f1;
+      background: #f1f1f1 !important;
       font-weight: bold;
+      color: #000 !important;
+    }
+
+    .quotation-box hr {
+      border: 0;
+      border-top: 1px solid #000 !important;
+      opacity: 1 !important;
+    }
+
+    .quotation-box .subject-section {
+      border: 1px solid #000 !important;
+      background-color: #fff !important;
+    }
+
+    .quotation-box .subject-section .content-area {
+      border: 1px solid #000 !important;
+      background-color: #fff !important;
     }
 
     /* === CSS FOR SUBJECT/CONTENT SECTION === */
@@ -98,6 +128,13 @@
     }
 
     @media print {
+      body {
+        background: #fff !important;
+        color: #000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
       .no-print {
         display: none !important;
       }
@@ -106,15 +143,56 @@
         display: none !important;
       }
 
+      .quotation-box {
+        box-shadow: none !important;
+        margin: 0 !important;
+        padding: 18px !important;
+        max-width: 100% !important;
+        border: 1px solid #000 !important;
+        color: #000 !important;
+      }
+
+      #productTable,
+      #previewInstallments table {
+        display: table !important;
+        width: 100% !important;
+        overflow: visible !important;
+        white-space: normal !important;
+        border-collapse: collapse !important;
+      }
+
       /* === IMPROVED PAGE BREAK FIX === */
       .quotation-box > .row, 
       .subject-section,
       #productTable tbody tr,
+      #previewInstallments table tbody tr,
       .signature,
       #previewInstallments,
       #termsList {
-        page-break-inside:avoid;
+        page-break-inside: avoid;
       }
+    }
+
+    /* Clean Black & White PDF Export Styling */
+    .quotation-box.pdf-export {
+      box-shadow: none !important;
+      margin: 0 !important;
+      padding: 20px !important;
+      max-width: 100% !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+      border: 1px solid #000 !important;
+      color: #000 !important;
+      background: #fff !important;
+    }
+
+    .quotation-box.pdf-export #productTable,
+    .quotation-box.pdf-export #previewInstallments table {
+      display: table !important;
+      width: 100% !important;
+      overflow: visible !important;
+      white-space: normal !important;
+      border-collapse: collapse !important;
     }
 
     /* === APP-LIKE MOBILE RESPONSIVENESS === */
@@ -416,10 +494,10 @@
       
       <div class="totals-section text-end">
         <div id="discountSummary" style="display: none;">
-          <p class="mb-1 text-muted fw-semibold">SUBTOTAL: ₹<span id="subTotal">0.00</span></p>
-          <p class="mb-1 text-success fw-semibold">DISCOUNT<span id="discountLabel"></span>: -₹<span id="discountAmount">0.00</span></p>
+          <p class="mb-1 fw-semibold" style="color: #000;">SUBTOTAL: ₹<span id="subTotal">0.00</span></p>
+          <p class="mb-1 fw-semibold" style="color: #000;">DISCOUNT<span id="discountLabel"></span>: -₹<span id="discountAmount">0.00</span></p>
         </div>
-        <p class="grand-total">GRAND TOTAL: ₹<span id="grandTotal">0.00</span></p>
+        <p class="grand-total" style="color: #000;">GRAND TOTAL: ₹<span id="grandTotal">0.00</span></p>
       </div>
       
       <h6 class="mt-4" id="headingInstallments">Payment Installments:</h6>
@@ -1080,6 +1158,7 @@
     $("#downloadPDF").click(function () {
       $("#updatePreview").click();
       let $clone = $("#quotationArea").clone();
+      $clone.addClass("pdf-export");
       
       $clone.find(".product-desc").each(function () {
         if ($(this).text().trim() === "" || $(this).text().trim() === "Add Description") $(this).remove();
