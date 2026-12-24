@@ -310,11 +310,12 @@
     <div class="card p-3 mb-4 no-print shadow-sm">
       <div class="d-flex justify-content-between align-items-center mb-3">
         <h5 class="mb-0 fw-bold">Quotation Details</h5>
-        <div class="d-flex align-items-center">
-          <div class="form-check form-switch me-3 no-print">
-            <input class="form-check-input" type="checkbox" id="rateListModeToggle">
-            <label class="form-check-label small text-muted" for="rateListModeToggle">Rate List Mode</label>
-          </div>
+        <div class="d-flex align-items-center gap-2">
+          <select id="docTypeSelect" class="form-select form-select-sm no-print" style="width: auto;" title="Document Type">
+            <option value="quotation" selected>Quotation</option>
+            <option value="invoice">Invoice</option>
+            <option value="ratelist">Rate List</option>
+          </select>
           <button class="btn btn-primary btn-sm" id="loadFromDbBtn">⬆️ Load from DB</button>
         </div>
       </div>
@@ -330,7 +331,7 @@
             <input type="text" id="clientMobile" class="form-control form-control-sm" placeholder="Enter Mobile">
         </div>
         <div class="col-md-3">
-            <label class="form-label small mb-1 text-muted">Quotation No</label>
+            <label class="form-label small mb-1 text-muted" id="docNoInputLabel">Quotation No</label>
             <input type="text" id="quotationNo" class="form-control form-control-sm">
         </div>
         <div class="col-md-3">
@@ -421,7 +422,7 @@
           </div>
         </div>
         <div class="col-md-6 text-end">
-          <p><strong>Quotation#</strong> <span id="previewQuotationNo"></span><br><strong>Date:</strong> <span
+          <p><strong id="previewDocNoLabel">Quotation#</strong> <span id="previewQuotationNo"></span><br><strong>Date:</strong> <span
               id="previewQuotationDate"></span></p>
         </div>
       </div>
@@ -998,6 +999,13 @@
                 value: discountVal
             });
         }
+        const docType = $("#docTypeSelect").val() || 'quotation';
+        if (docType !== 'quotation') {
+            quotationData.tableData.push({
+                type: 'docType',
+                value: docType
+            });
+        }
         return quotationData;
     }
 
@@ -1050,10 +1058,15 @@
         $tbody.html('');
         $("#discountValue").val('');
         $("#discountType").val('amount');
+        let loadedDocType = 'quotation';
         (data.tableData || []).forEach(rowData => {
             if (rowData.type === 'discount') {
                 $("#discountValue").val(rowData.value || '');
                 $("#discountType").val(rowData.discountType || 'amount');
+                return;
+            }
+            if (rowData.type === 'docType') {
+                loadedDocType = rowData.value || 'quotation';
                 return;
             }
             let rowHtml = '';
@@ -1064,6 +1077,7 @@
             }
             $tbody.append(rowHtml);
         });
+        $("#docTypeSelect").val(loadedDocType).trigger("change");
         calculateTotal();
         $("#updatePreview").click();
     }
@@ -1186,7 +1200,13 @@
 
       let clientName = $("#clientName").val().trim() || "Quotation";
       let quoteNo = $("#quotationNo").val().trim();
+      let docType = $("#docTypeSelect").val() || "quotation";
       let pdfFileName = clientName;
+      if (docType === "invoice") {
+          pdfFileName += " - Invoice";
+      } else if (docType === "ratelist") {
+          pdfFileName += " - Rate List";
+      }
       if (quoteNo) {
           pdfFileName += " - " + quoteNo;
       }
@@ -1204,16 +1224,30 @@
       html2pdf().from($clone[0]).set(options).save();
     });
 
-    $("#rateListModeToggle").change(function() {
-        if($(this).is(":checked")) {
-            $("#quotationArea").addClass("rate-list-mode");
-            $("th:contains('Price')").text("Rate / Unit");
-            $("#previewDocTitle").text("Rate List");
-        } else {
-            $("#quotationArea").removeClass("rate-list-mode");
-            $("th:contains('Rate / Unit')").text("Price");
-            $("#previewDocTitle").text("Quotation");
-        }
+    function applyDocType(docType) {
+      if (docType === "ratelist") {
+        $("#quotationArea").addClass("rate-list-mode");
+        $("#productTable thead th:contains('Price')").text("Rate / Unit");
+        $("#previewDocTitle").text("Rate List");
+        $("#previewDocNoLabel").text("Ref#");
+        $("#docNoInputLabel").text("Ref No");
+      } else if (docType === "invoice") {
+        $("#quotationArea").removeClass("rate-list-mode");
+        $("#productTable thead th:contains('Rate / Unit')").text("Price");
+        $("#previewDocTitle").text("Invoice");
+        $("#previewDocNoLabel").text("Invoice#");
+        $("#docNoInputLabel").text("Invoice No");
+      } else {
+        $("#quotationArea").removeClass("rate-list-mode");
+        $("#productTable thead th:contains('Rate / Unit')").text("Price");
+        $("#previewDocTitle").text("Quotation");
+        $("#previewDocNoLabel").text("Quotation#");
+        $("#docNoInputLabel").text("Quotation No");
+      }
+    }
+
+    $("#docTypeSelect").change(function() {
+      applyDocType($(this).val());
     });
 
     // Initial load Actions
