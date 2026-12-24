@@ -284,15 +284,30 @@
             <div class="accordion-body">
               <div class="row">
                 <!-- Installments -->
-                <div class="col-md-6 border-end">
-                  <h6 class="text-secondary">Installments</h6>
-                  <div id="installmentList">
-                    <textarea class="installment form-control form-control-sm mb-2">First Installment: Rs 30,000 (In Advance)</textarea>
+                <div class="col-md-7 border-end">
+                  <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="text-secondary mb-0">Installments</h6>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="autoSplitInstallments" checked>
+                      <label class="form-check-label small text-muted" for="autoSplitInstallments">Auto Divide Remaining</label>
+                    </div>
                   </div>
-                  <button class="btn btn-sm btn-secondary" id="addInstallment">+ Add Installment</button>
+                  <div class="row g-1 mb-1 small text-muted fw-semibold d-none d-sm-flex">
+                    <div class="col-sm-4">Installment</div>
+                    <div class="col-sm-4">Work / Stage</div>
+                    <div class="col-sm-3">Price (₹)</div>
+                    <div class="col-sm-1"></div>
+                  </div>
+                  <div id="installmentList">
+                    <!-- Installment rows injected by JS -->
+                  </div>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                    <button class="btn btn-sm btn-secondary" id="addInstallment">+ Add Installment</button>
+                    <small id="installmentSummaryBar" class="text-muted"></small>
+                  </div>
                 </div>
                 <!-- T&C -->
-                <div class="col-md-6">
+                <div class="col-md-5">
                   <h6 class="text-secondary">Terms & Conditions</h6>
                   <div id="termsInput">
                     <!-- Terms will be added here -->
@@ -524,7 +539,9 @@
         $("#discountSummary").hide();
       }
 
-      $("#grandTotal").text(Math.round(grandTotal).toLocaleString('en-US'));
+      currentGrandTotal = Math.round(grandTotal);
+      $("#grandTotal").text(currentGrandTotal.toLocaleString('en-US'));
+      recalculateAutoInstallments();
     }
 
     $("#discountValue, #discountType").on("input change", calculateTotal);
@@ -545,19 +562,7 @@
       if (clientMobile) clientDetailsText += clientMobile + '\n';
       if (clientAddress) clientDetailsText += clientAddress;
       $("#previewClientDetails").text(clientDetailsText);
-      $("#previewInstallments").empty();
-      let hasInstallments = false;
-      $(".installment").each(function () {
-        if ($(this).val().trim() !== "") {
-          $("#previewInstallments").append("<p class='mb-1'>" + $(this).val() + "</p>");
-          hasInstallments = true;
-        }
-      });
-      if (hasInstallments) {
-        $("#headingInstallments").show();
-      } else {
-        $("#headingInstallments").hide();
-      }
+      renderInstallmentsPreview();
 
       $("#termsList").empty();
       let tHtml = "<ol style='padding-left: 20px; margin-bottom: 0;'>";
@@ -582,8 +587,186 @@
       calculateTotal();
     });
 
+    let currentGrandTotal = 0;
+
+    function getOrdinalInstallmentLabel(num) {
+      if (num === 1) return "First Installment";
+      const mod100 = num % 100;
+      if (mod100 >= 11 && mod100 <= 13) return `${num}th Installment`;
+      const mod10 = num % 10;
+      if (mod10 === 1) return `${num}st Installment`;
+      if (mod10 === 2) return `${num}nd Installment`;
+      if (mod10 === 3) return `${num}rd Installment`;
+      return `${num}th Installment`;
+    }
+
+    function updateLockButtonUI($row) {
+      const isLocked = $row.data("locked") === true;
+      const $btn = $row.find(".toggle-lock-btn");
+      if (isLocked) {
+        $btn.removeClass("btn-outline-secondary").addClass("btn-warning").text("🔒").attr("title", "Fixed amount (click to make Auto)");
+      } else {
+        $btn.removeClass("btn-warning").addClass("btn-outline-secondary").text("Auto").attr("title", "Auto-divided (click to lock)");
+      }
+    }
+
+    function createInstallmentRow(title = "", work = "", amount = "", locked = false) {
+      const $row = $(`
+        <div class="installment-row row g-1 align-items-center mb-2">
+          <div class="col-12 col-sm-4">
+            <input type="text" class="installment-title form-control form-control-sm" placeholder="e.g. First Installment">
+          </div>
+          <div class="col-6 col-sm-4">
+            <input type="text" class="installment-work form-control form-control-sm" placeholder="Work / Stage">
+          </div>
+          <div class="col-4 col-sm-3">
+            <div class="input-group input-group-sm">
+              <input type="number" class="installment-amount form-control form-control-sm" min="0" step="any" placeholder="Auto">
+              <button type="button" class="btn btn-outline-secondary toggle-lock-btn px-2" style="font-size: 11px;"></button>
+            </div>
+          </div>
+          <div class="col-2 col-sm-1 text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger remove-installment-btn w-100" title="Remove">✖</button>
+          </div>
+        </div>
+      `);
+      $row.find(".installment-title").val(title);
+      $row.find(".installment-work").val(work);
+      $row.find(".installment-amount").val(amount);
+      $row.data("locked", Boolean(locked));
+      updateLockButtonUI($row);
+      return $row;
+    }
+
+    function recalculateAutoInstallments() {
+      const autoSplit = $("#autoSplitInstallments").is(":checked");
+      const $rows = $("#installmentList .installment-row");
+
+      if (autoSplit && $rows.length > 0) {
+        let lockedSum = 0;
+        const unlockedRows = [];
+
+        $rows.each(function () {
+          const $r = $(this);
+          if ($r.data("locked") === true) {
+            lockedSum += Math.max(0, Math.round(parseFloat($r.find(".installment-amount").val()) || 0));
+          } else {
+            unlockedRows.push($r);
+          }
+        });
+
+        if (unlockedRows.length > 0) {
+          const remaining = Math.max(0, currentGrandTotal - lockedSum);
+          const baseShare = Math.floor(remaining / unlockedRows.length);
+          let remainder = remaining - baseShare * unlockedRows.length;
+
+          unlockedRows.forEach(($r, idx) => {
+            const share = baseShare + (idx === unlockedRows.length - 1 ? remainder : 0);
+            $r.find(".installment-amount").val(share);
+          });
+        }
+      }
+
+      updateInstallmentSummary();
+      renderInstallmentsPreview();
+    }
+
+    function updateInstallmentSummary() {
+      let totalAssigned = 0;
+      $("#installmentList .installment-row").each(function () {
+        totalAssigned += Math.max(0, Math.round(parseFloat($(this).find(".installment-amount").val()) || 0));
+      });
+      const diff = currentGrandTotal - totalAssigned;
+      const $bar = $("#installmentSummaryBar");
+      if (currentGrandTotal === 0 && totalAssigned === 0) {
+        $bar.text("");
+        return;
+      }
+      if (diff === 0) {
+        $bar.removeClass("text-danger").addClass("text-success").text(`Total: ₹${currentGrandTotal.toLocaleString('en-US')} (Matched ✓)`);
+      } else if (diff > 0) {
+        $bar.removeClass("text-success").addClass("text-danger").text(`Assigned: ₹${totalAssigned.toLocaleString('en-US')} | Remaining: ₹${diff.toLocaleString('en-US')}`);
+      } else {
+        $bar.removeClass("text-success").addClass("text-danger").text(`Assigned: ₹${totalAssigned.toLocaleString('en-US')} (Exceeds by ₹${Math.abs(diff).toLocaleString('en-US')})`);
+      }
+    }
+
+    function renderInstallmentsPreview() {
+      const $preview = $("#previewInstallments");
+      $preview.empty();
+
+      const rows = [];
+      $("#installmentList .installment-row").each(function () {
+        const title = $(this).find(".installment-title").val().trim();
+        const work = $(this).find(".installment-work").val().trim();
+        const rawAmount = $(this).find(".installment-amount").val().trim();
+        if (title || work || rawAmount) {
+          rows.push({ title, work, rawAmount });
+        }
+      });
+
+      if (rows.length === 0) {
+        $("#headingInstallments").hide();
+        return;
+      }
+
+      $("#headingInstallments").show();
+      const $table = $('<table class="table table-sm table-bordered mb-0" style="font-size: 14px;"></table>');
+      const $thead = $('<thead class="table-light"><tr><th style="width: 28%;">Installment</th><th>Work / Stage</th><th class="text-end" style="width: 20%;">Amount</th></tr></thead>');
+      const $tbody = $('<tbody></tbody>');
+
+      rows.forEach(r => {
+        const $tr = $('<tr></tr>');
+        $tr.append($('<td class="fw-semibold"></td>').text(r.title || "-"));
+        $tr.append($('<td></td>').text(r.work || "-"));
+        const numAmt = parseFloat(r.rawAmount);
+        const amtText = (!isNaN(numAmt) && numAmt > 0)
+          ? "₹" + Math.round(numAmt).toLocaleString('en-US')
+          : "-";
+        $tr.append($('<td class="text-end fw-semibold"></td>').text(amtText));
+        $tbody.append($tr);
+      });
+
+      $table.append($thead).append($tbody);
+      $preview.append($table);
+    }
+
+    // Default first installment row (locked at 30,000)
+    $("#installmentList").append(createInstallmentRow("First Installment", "In Advance", "30000", true));
+
     $("#addInstallment").click(function () {
-      $("#installmentList").append('<textarea class="installment form-control mt-2"></textarea>');
+      const nextIndex = $("#installmentList .installment-row").length + 1;
+      $("#installmentList").append(createInstallmentRow(getOrdinalInstallmentLabel(nextIndex), "", "", false));
+      recalculateAutoInstallments();
+    });
+
+    $("#autoSplitInstallments").change(function () {
+      recalculateAutoInstallments();
+    });
+
+    $(document).on("click", ".toggle-lock-btn", function () {
+      const $row = $(this).closest(".installment-row");
+      const nextLocked = !($row.data("locked") === true);
+      $row.data("locked", nextLocked);
+      updateLockButtonUI($row);
+      recalculateAutoInstallments();
+    });
+
+    $(document).on("click", ".remove-installment-btn", function () {
+      $(this).closest(".installment-row").remove();
+      recalculateAutoInstallments();
+    });
+
+    $(document).on("input", ".installment-amount", function () {
+      const $row = $(this).closest(".installment-row");
+      const val = $(this).val().trim();
+      $row.data("locked", val !== "");
+      updateLockButtonUI($row);
+      recalculateAutoInstallments();
+    });
+
+    $(document).on("input change", ".installment-title, .installment-work", function () {
+      renderInstallmentsPreview();
     });
 
     $("#addTerm").click(function () {
@@ -698,7 +881,14 @@
             subjectSections: [], // Added this to store subject data
             tableData: []
         };
-        $(".installment").each(function() { quotationData.installments.push($(this).val()); });
+        $("#installmentList .installment-row").each(function() {
+            quotationData.installments.push({
+                title: $(this).find('.installment-title').val(),
+                work: $(this).find('.installment-work').val(),
+                amount: $(this).find('.installment-amount').val(),
+                locked: $(this).data('locked') === true
+            });
+        });
         $(".term").each(function() { quotationData.terms.push($(this).val()); });
         
         // This new part saves the subject sections
@@ -746,7 +936,14 @@
         $("#quotationDate").val(data.quotationDate);
         
         $("#installmentList").html('');
-        (data.installments || []).forEach(val => $("#installmentList").append(`<textarea class="installment form-control mt-2">${val}</textarea>`));
+        (data.installments || []).forEach((item, idx) => {
+            if (typeof item === 'string') {
+                $("#installmentList").append(createInstallmentRow(getOrdinalInstallmentLabel(idx + 1), item, "", false));
+            } else if (item && typeof item === 'object') {
+                const isLocked = typeof item.locked === 'boolean' ? item.locked : Boolean(item.amount && String(item.amount).trim() !== "");
+                $("#installmentList").append(createInstallmentRow(item.title || "", item.work || "", item.amount || "", isLocked));
+            }
+        });
         $("#termsInput").html('');
         (data.terms || []).forEach(val => $("#termsInput").append(`<textarea class="term form-control mt-2">${val}</textarea>`));
         
