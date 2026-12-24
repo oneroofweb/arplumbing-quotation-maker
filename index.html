@@ -91,6 +91,7 @@
     /* --- PRINT AND PDF STYLES --- */
     /* --- RATE LIST MODE STYLES --- */
     .rate-list-mode .grand-total,
+    .rate-list-mode .totals-section,
     .rate-list-mode #headingInstallments,
     .rate-list-mode #previewInstallments {
       display: none !important;
@@ -383,10 +384,28 @@
           </tr>
         </tbody>
       </table>
-      <button class="btn btn-sm btn-success mb-3 no-print" id="addRow">+ Add Product</button>
-      <button class="btn btn-sm btn-info mb-3 no-print" id="addSection">+ Add Section</button>
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+        <div>
+          <button class="btn btn-sm btn-success" id="addRow">+ Add Product</button>
+          <button class="btn btn-sm btn-info" id="addSection">+ Add Section</button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <label for="discountValue" class="form-label mb-0 small fw-bold text-muted">Discount:</label>
+          <input type="number" id="discountValue" class="form-control form-control-sm" style="width: 100px;" min="0" step="any" placeholder="0">
+          <select id="discountType" class="form-select form-select-sm" style="width: 85px;">
+            <option value="amount">₹</option>
+            <option value="percent">%</option>
+          </select>
+        </div>
+      </div>
       
-      <p class="grand-total">GRAND TOTAL: ₹<span id="grandTotal">0.00</span></p>
+      <div class="totals-section text-end">
+        <div id="discountSummary" style="display: none;">
+          <p class="mb-1 text-muted fw-semibold">SUBTOTAL: ₹<span id="subTotal">0.00</span></p>
+          <p class="mb-1 text-success fw-semibold">DISCOUNT<span id="discountLabel"></span>: -₹<span id="discountAmount">0.00</span></p>
+        </div>
+        <p class="grand-total">GRAND TOTAL: ₹<span id="grandTotal">0.00</span></p>
+      </div>
       
       <h6 class="mt-4" id="headingInstallments">Payment Installments:</h6>
       <div id="previewInstallments"></div>
@@ -477,7 +496,7 @@
     loadMasterData();
 
     function calculateTotal() {
-      let grandTotal = 0;
+      let subTotal = 0;
       let counter = 1;
       $("#productTable tbody tr").each(function () {
         if (!$(this).hasClass("section-heading") && !$(this).hasClass("empty-row")) {
@@ -486,11 +505,29 @@
           let total = qty * price;
           $(this).find(".row-total").text(Math.round(total).toLocaleString('en-US') + '.00');
           $(this).find("td:eq(0)").text(counter++);
-          grandTotal += total;
+          subTotal += total;
         }
       });
+
+      const discountVal = Math.max(0, parseFloat($("#discountValue").val()) || 0);
+      const discountType = $("#discountType").val() || "amount";
+      let discountAmt = discountType === "percent" ? (subTotal * discountVal) / 100 : discountVal;
+      discountAmt = Math.min(subTotal, Math.max(0, discountAmt));
+      const grandTotal = Math.max(0, subTotal - discountAmt);
+
+      if (discountAmt > 0) {
+        $("#subTotal").text(Math.round(subTotal).toLocaleString('en-US') + '.00');
+        $("#discountLabel").text(discountType === "percent" ? ` (${discountVal}%)` : "");
+        $("#discountAmount").text(Math.round(discountAmt).toLocaleString('en-US') + '.00');
+        $("#discountSummary").show();
+      } else {
+        $("#discountSummary").hide();
+      }
+
       $("#grandTotal").text(Math.round(grandTotal).toLocaleString('en-US'));
     }
+
+    $("#discountValue, #discountType").on("input change", calculateTotal);
 
     $("#updatePreview").click(function () {
       // All preview update logic is here...
@@ -685,6 +722,14 @@
                 });
             }
         });
+        const discountVal = parseFloat($("#discountValue").val()) || 0;
+        if (discountVal > 0) {
+            quotationData.tableData.push({
+                type: 'discount',
+                discountType: $("#discountType").val() || 'amount',
+                value: discountVal
+            });
+        }
         return quotationData;
     }
 
@@ -728,7 +773,14 @@
         
         const $tbody = $("#productTable tbody");
         $tbody.html('');
+        $("#discountValue").val('');
+        $("#discountType").val('amount');
         (data.tableData || []).forEach(rowData => {
+            if (rowData.type === 'discount') {
+                $("#discountValue").val(rowData.value || '');
+                $("#discountType").val(rowData.discountType || 'amount');
+                return;
+            }
             let rowHtml = '';
             if (rowData.type === 'section') {
                 rowHtml = `<tr class="section-heading"><td colspan="5" contenteditable="true">${rowData.text}</td><td class="no-print"><button class="btn btn-sm btn-danger remove-btn-table">✖</button></td></tr>`;
@@ -737,6 +789,7 @@
             }
             $tbody.append(rowHtml);
         });
+        calculateTotal();
         $("#updatePreview").click();
     }
 
